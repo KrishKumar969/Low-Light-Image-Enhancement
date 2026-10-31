@@ -43,12 +43,18 @@ There is no NVIDIA GPU on the local machine, so training runs on Colab or Kaggle
 
 ## Data and official code
 
-| What | Where | Put it in |
+The Colab notebook downloads all of these itself. For a local copy, use the same sources:
+
+| What | Source (from the authors' own pages) | Put it in |
 |---|---|---|
 | Official code + pretrained `Epoch99.pth` + test images | https://github.com/Li-Chongyi/Zero-DCE | `third_party/Zero-DCE` |
-| SICE Part 1 training images | Download link in the official repo's README ("train_data") | `data/sice_part1/` |
-| LOL (485 train / 15 test pairs) | https://daooshee.github.io/BMVC2018website/ | `data/LOL/eval15/{low,high}` |
-| ExDark (7,363 images, 12 classes) | https://github.com/cs-chan/Exclusively-Dark-Image-Dataset | `data/ExDark/ExDark` (images), `data/ExDark/ExDark_Annno` (annotations), `data/ExDark/imageclasslist.txt` (split) |
+| SICE Part 1 training images | Google Drive file `1GAB3uGsmAyLgtDBDONbil08vVu5wJcG3` (Zero-DCE README) | `data/sice_part1/` |
+| LOL (485 train / 15 test pairs) | Google Drive file `157bjO1_cFuSd0HWDUuAmcHRJDVyWpOxB` (https://daooshee.github.io/BMVC2018website/) | `data/LOL/` (the test pairs are in its `eval15/{low,high}`) |
+| ExDark images (7,363, 12 classes, 1.5 GB) | Google Drive file `1BHmPgu8EsHoFDDkMGLVoXIlCth2dW6Yx` (ExDark `Dataset/README.md`) | `data/ExDark/images/` |
+| ExDark annotations | Google Drive file `1P3iO3UYn7KoBi5jiUkogJq96N6maZS1i` (ExDark `Groundtruth/README.md`) | `data/ExDark/annotations/` |
+| ExDark split (train 3,000 / val 1,800 / test 2,563) | `Groundtruth/imageclasslist.txt` in https://github.com/cs-chan/Exclusively-Dark-Image-Dataset | `data/ExDark/imageclasslist.txt` |
+
+`pip install gdown`, then `gdown <file id>` downloads a Google Drive file. Folder layout inside the zips doesn't matter: images and annotations are found recursively.
 
 `git clone https://github.com/Li-Chongyi/Zero-DCE third_party/Zero-DCE` enables the parity tests in `tests/test_official_parity.py`.
 
@@ -73,8 +79,8 @@ python evaluate.py --low data/LOL/eval15/low --high data/LOL/eval15/high --metho
 Detection gap on ExDark (test split), unenhanced vs enhanced, with a frozen COCO-pretrained Faster R-CNN:
 
 ```bash
-python detect_eval.py --images data/ExDark/ExDark --annotations data/ExDark/ExDark_Annno --split-file data/ExDark/imageclasslist.txt --method identity --out results/exdark/identity.json
-python detect_eval.py --images data/ExDark/ExDark --annotations data/ExDark/ExDark_Annno --split-file data/ExDark/imageclasslist.txt --method zerodce --weights third_party/Zero-DCE/Zero-DCE_code/snapshots/Epoch99.pth --out results/exdark/official.json
+python detect_eval.py --images data/ExDark/images --annotations data/ExDark/annotations --split-file data/ExDark/imageclasslist.txt --method identity --out results/exdark/identity.json
+python detect_eval.py --images data/ExDark/images --annotations data/ExDark/annotations --split-file data/ExDark/imageclasslist.txt --method zerodce --weights third_party/Zero-DCE/Zero-DCE_code/snapshots/Epoch99.pth --out results/exdark/official.json
 ```
 
 It reports COCO mAP, AP50 and, per class, how many ground-truth objects were found at confidence >= 0.5. Use `--classes car bicycle motorbike bus` for the night-traffic study, `--detector frcnn` for the original Faster R-CNN, and `--limit 50` for a quick check. LIME-Eval reported 35.0 → 34.0 mAP with its own detector setup, so our absolute numbers will differ; what we are reproducing is the direction of the change (Zero-DCE lowering detection accuracy).

@@ -20,6 +20,25 @@ def test_parse_annotation_converts_to_xyxy(tmp_path):
     assert [CLASSES[i] for i in labels] == ["people", "motorbike"]
 
 
+def test_parse_annotation_header_on_same_line_as_first_object(tmp_path):
+    ann = tmp_path / "a.png.txt"
+    ann.write_text("% bbGt version=3Bicycle 204 28 271 193 0 0 0 0 0 0 0\nCar 1 2 3 4 0 0 0 0 0 0 0\n")
+    boxes, labels = parse_annotation(ann)
+    assert boxes.tolist() == [[204, 28, 475, 221], [1, 2, 4, 6]]
+    assert [CLASSES[i] for i in labels] == ["bicycle", "car"]
+
+
+def test_macos_zip_junk_is_ignored(tmp_path):
+    write_image(tmp_path / "img" / "Car" / "2015_00001.png")
+    (tmp_path / "img" / "__MACOSX" / "Car").mkdir(parents=True)
+    (tmp_path / "img" / "__MACOSX" / "Car" / "._2015_00001.png").write_bytes(b"not an image")
+    (tmp_path / "img" / "Car" / "._2015_00001.png").write_bytes(b"not an image")
+    (tmp_path / "ann" / "Car").mkdir(parents=True)
+    (tmp_path / "ann" / "Car" / "2015_00001.png.txt").write_text("% bbGt version=3\nCar 1 1 4 4\n")
+    samples, missing = build_samples(tmp_path / "img", tmp_path / "ann")
+    assert [s.image.name for s in samples] == ["2015_00001.png"] and missing == 0
+
+
 def test_parse_annotation_rejects_unknown_class(tmp_path):
     ann = tmp_path / "a.png.txt"
     ann.write_text("% bbGt version=3\nTruck 1 1 4 4 0 0 0 0 0 0 0\n")

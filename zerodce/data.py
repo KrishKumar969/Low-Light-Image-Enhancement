@@ -8,8 +8,14 @@ from torch.utils.data import Dataset
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
+def is_hidden(path: Path, root: Path) -> bool:
+    """macOS zips add __MACOSX/ and ._* files that have image extensions but are not images."""
+    return any(part.startswith(".") or part == "__MACOSX" for part in path.relative_to(root).parts)
+
+
 def list_images(folder) -> list[Path]:
-    paths = sorted(p for p in Path(folder).rglob("*") if p.suffix.lower() in IMAGE_EXTS)
+    root = Path(folder)
+    paths = sorted(p for p in root.rglob("*") if p.suffix.lower() in IMAGE_EXTS and not is_hidden(p, root))
     if not paths:
         raise FileNotFoundError(f"No images found under {folder}")
     return paths

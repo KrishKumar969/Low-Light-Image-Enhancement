@@ -1,6 +1,6 @@
 """Detection accuracy on ExDark with a frozen COCO-pretrained detector, before vs after enhancement.
 
-python detect_eval.py --images data/ExDark/ExDark --annotations data/ExDark/ExDark_Annno \
+python detect_eval.py --images data/ExDark/images --annotations data/ExDark/annotations \
     --split-file data/ExDark/imageclasslist.txt --split test --method identity --out results/exdark/identity.json
 """
 import argparse

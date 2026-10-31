@@ -5,7 +5,7 @@ from pathlib import Path
 
 import torch
 
-from .data import list_images
+from .data import is_hidden, list_images
 
 # ExDark class -> COCO category name used by torchvision detectors.
 EXDARK_TO_COCO = {
@@ -27,8 +27,11 @@ class Sample:
 def parse_annotation(path) -> tuple[torch.Tensor, torch.Tensor]:
     boxes, labels = [], []
     for line in Path(path).read_text(encoding="utf-8", errors="ignore").splitlines():
+        if line.startswith("%"):
+            # The ExDark README specifies the header as the first 16 characters ("% bbGt version=3").
+            line = line[16:]
         parts = line.split()
-        if len(parts) < 5 or parts[0].startswith("%"):
+        if len(parts) < 5:
             continue
         cls = parts[0].lower()
         if cls not in EXDARK_TO_COCO:
@@ -56,6 +59,8 @@ def build_samples(image_root, ann_root, split_file=None, split: str = "all") -> 
     """Returns the samples and how many selected images had no annotation file."""
     ann_index = {}
     for p in Path(ann_root).rglob("*.txt"):
+        if is_hidden(p, Path(ann_root)):
+            continue
         name = p.name[:-4].lower()  # "2015_00001.png.txt" -> "2015_00001.png"
         ann_index[name] = p
         ann_index.setdefault(Path(name).stem, p)
