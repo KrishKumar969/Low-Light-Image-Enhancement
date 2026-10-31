@@ -6,5 +6,8 @@ scikit-image
 opencv-python-headless
 tqdm
 pytest
+# detection mAP (detect_eval.py)
+torchmetrics
+pycocotools
 # NIQE metric (evaluate.py --niqe)
 pyiqa

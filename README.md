@@ -10,8 +10,10 @@ CS/CE 351/363 Artificial Intelligence project. Phase 1 reproduces Zero-DCE (Guo 
 | Training script (official settings, all ablation knobs as flags) | Done, `train.py` |
 | Inference with our checkpoints or the official `Epoch99.pth` | Done, `enhance.py` |
 | PSNR / SSIM / NIQE evaluation + gamma and CLAHE baselines | Done, `evaluate.py` |
+| Our network gives identical outputs to the official code with the official weights; losses match the official training script | Verified, `tests/test_official_parity.py` |
+| ExDark detection evaluation with a frozen COCO-pretrained Faster R-CNN (mAP, AP50, per-class detection counts) | Done, `detect_eval.py` |
 | Train on SICE Part 1 (3 seeds) and compare with the official model | To run on Colab, `notebooks/phase1_colab.ipynb` |
-| Reproduce the LIME-Eval detection drop on ExDark (frozen Faster R-CNN) | Next |
+| Reproduce the LIME-Eval detection drop on ExDark | To run on Colab (needs ExDark) |
 
 ## Layout
 
@@ -20,10 +22,14 @@ zerodce/model.py      DCE-Net (configurable channels / depth / curve iterations)
 zerodce/losses.py     spatial consistency, exposure, colour constancy, illumination smoothness
 zerodce/data.py       image-folder dataset and image I/O
 zerodce/baselines.py  gamma correction, CLAHE
+zerodce/methods.py    one interface for all enhancement methods
+zerodce/exdark.py     ExDark annotation and split parsing
+zerodce/detection.py  frozen detector, mAP and detection counts
 train.py              training
 enhance.py            enhance a folder of images
-evaluate.py           metrics for Zero-DCE checkpoints and the baselines
-tests/                checks, including that our network matches the official forward pass exactly
+evaluate.py           image-quality metrics for Zero-DCE checkpoints and the baselines
+detect_eval.py        detection accuracy on ExDark before vs after enhancement
+tests/                unit tests, plus parity checks against the official code (run after cloning it)
 ```
 
 ## Setup
@@ -42,7 +48,9 @@ There is no NVIDIA GPU on the local machine, so training runs on Colab or Kaggle
 | Official code + pretrained `Epoch99.pth` + test images | https://github.com/Li-Chongyi/Zero-DCE | `third_party/Zero-DCE` |
 | SICE Part 1 training images | Download link in the official repo's README ("train_data") | `data/sice_part1/` |
 | LOL (485 train / 15 test pairs) | https://daooshee.github.io/BMVC2018website/ | `data/LOL/eval15/{low,high}` |
-| ExDark (7,363 images, 12 classes) | https://github.com/cs-chan/Exclusively-Dark-Image-Dataset | `data/ExDark/` |
+| ExDark (7,363 images, 12 classes) | https://github.com/cs-chan/Exclusively-Dark-Image-Dataset | `data/ExDark/ExDark` (images), `data/ExDark/ExDark_Annno` (annotations), `data/ExDark/imageclasslist.txt` (split) |
+
+`git clone https://github.com/Li-Chongyi/Zero-DCE third_party/Zero-DCE` enables the parity tests in `tests/test_official_parity.py`.
 
 ## Commands
 
@@ -61,6 +69,15 @@ python evaluate.py --low data/LOL/eval15/low --high data/LOL/eval15/high --metho
 python evaluate.py --low data/LOL/eval15/low --high data/LOL/eval15/high --method gamma --out results/lol/gamma.csv
 python evaluate.py --low data/LOL/eval15/low --high data/LOL/eval15/high --method clahe --out results/lol/clahe.csv
 ```
+
+Detection gap on ExDark (test split), unenhanced vs enhanced, with a frozen COCO-pretrained Faster R-CNN:
+
+```bash
+python detect_eval.py --images data/ExDark/ExDark --annotations data/ExDark/ExDark_Annno --split-file data/ExDark/imageclasslist.txt --method identity --out results/exdark/identity.json
+python detect_eval.py --images data/ExDark/ExDark --annotations data/ExDark/ExDark_Annno --split-file data/ExDark/imageclasslist.txt --method zerodce --weights third_party/Zero-DCE/Zero-DCE_code/snapshots/Epoch99.pth --out results/exdark/official.json
+```
+
+It reports COCO mAP, AP50 and, per class, how many ground-truth objects were found at confidence >= 0.5. Use `--classes car bicycle motorbike bus` for the night-traffic study, `--detector frcnn` for the original Faster R-CNN, and `--limit 50` for a quick check. LIME-Eval reported 35.0 → 34.0 mAP with its own detector setup, so our absolute numbers will differ; what we are reproducing is the direction of the change (Zero-DCE lowering detection accuracy).
 
 Phase 2(c) ablations are flags on `train.py`: `--n-iter {4,8,16}`, `--channels {16,32,64}`, `--depth {5,7,9}`, `--lr`, `--optimizer {adam,adamw}`, `--image-size {128,256}`, and the loss weights `--w-spa --w-exp --w-col --w-tv`.
 
