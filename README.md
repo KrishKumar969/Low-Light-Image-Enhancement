@@ -41,6 +41,10 @@ python -m pytest
 
 There is no NVIDIA GPU on the local machine, so training runs on Colab or Kaggle (open `notebooks/phase1_colab.ipynb`). The code also runs on CPU, which is fine for tests and for enhancing a few images.
 
+### Kaggle (Phase 1 evaluation)
+
+Colab's Drive mount lost files written shortly before sessions ended (results, and the ~7,400 small files of the extracted ExDark), so evaluation moved to Kaggle. `notebooks/kaggle_phase1_eval.ipynb` reads everything from one private Kaggle Dataset containing the ExDark images and annotations zips, `imageclasslist.txt`, the LOL folder (or zip) and the trained `runs/` folder. The notebook finds them wherever Kaggle puts them and unpacks any zips Kaggle left packed. Run it with **Save Version → Save & Run All**: it runs in the background and keeps `results.zip` and the printed tables in the version's Output.
+
 ## Data and official code
 
 The Colab notebook downloads all of these itself. For a local copy, use the same sources:
