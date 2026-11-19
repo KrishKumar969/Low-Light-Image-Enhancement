@@ -45,6 +45,8 @@ There is no NVIDIA GPU on the local machine, so training runs on Colab or Kaggle
 
 Colab's Drive mount lost files written shortly before sessions ended (results, and the ~7,400 small files of the extracted ExDark), so evaluation moved to Kaggle. `notebooks/kaggle_phase1_eval.ipynb` reads everything from one private Kaggle Dataset containing the ExDark images and annotations zips, the LOL folder (or zip) and the trained `runs/` folder; it downloads `imageclasslist.txt` from the ExDark GitHub repo if the dataset doesn't include it. The notebook finds them wherever Kaggle puts them and unpacks any zips Kaggle left packed. Run it with **Save Version → Save & Run All**: it runs in the background and keeps `results.zip` and the printed tables in the version's Output.
 
+`notebooks/kaggle_phase1_official_retrain.ipynb` retrains Zero-DCE with the authors' own `lowlight_train.py` (only two library-compatibility fixes) on the same SICE images, then evaluates it like ours. It separates "our implementation differs" from "the released weights can't be reproduced from the released data". It also needs the `sice_part1/train_data` folder in the Kaggle dataset.
+
 ## Data and official code
 
 The Colab notebook downloads all of these itself. For a local copy, use the same sources:

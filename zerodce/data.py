@@ -4,6 +4,7 @@ import numpy as np
 import torch
 from PIL import Image
 from torch.utils.data import Dataset
+from tqdm import tqdm
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
@@ -21,11 +22,15 @@ def list_images(folder) -> list[Path]:
     return paths
 
 
-def load_image(path, size: int | None = None) -> torch.Tensor:
+def load_image_uint8(path, size: int | None = None) -> torch.Tensor:
     img = Image.open(path).convert("RGB")
     if size is not None:
         img = img.resize((size, size), Image.LANCZOS)
-    return torch.from_numpy(np.asarray(img, dtype=np.float32) / 255.0).permute(2, 0, 1)
+    return torch.from_numpy(np.array(img, dtype=np.uint8)).permute(2, 0, 1)
+
+
+def load_image(path, size: int | None = None) -> torch.Tensor:
+    return load_image_uint8(path, size).float() / 255.0
 
 
 def save_image(tensor: torch.Tensor, path) -> None:
@@ -35,14 +40,22 @@ def save_image(tensor: torch.Tensor, path) -> None:
 
 
 class UnpairedImageFolder(Dataset):
-    """Any folder of images, resized to a square (the official loader resizes to 256x256)."""
+    """Any folder of images, resized to a square (the official loader resizes to 256x256).
 
-    def __init__(self, folder, size: int = 256):
+    cache=True decodes and resizes every image once and keeps it in RAM as uint8
+    (2,002 SICE images at 256px is about 400 MB), giving the same tensors without per-epoch disk reads.
+    """
+
+    def __init__(self, folder, size: int = 256, cache: bool = False):
         self.paths = list_images(folder)
         self.size = size
+        self.cache = None
+        if cache:
+            self.cache = [load_image_uint8(p, size) for p in tqdm(self.paths, desc="caching images")]
 
     def __len__(self):
         return len(self.paths)
 
     def __getitem__(self, idx):
-        return load_image(self.paths[idx], self.size)
+        img = self.cache[idx] if self.cache is not None else load_image_uint8(self.paths[idx], self.size)
+        return img.float() / 255.0

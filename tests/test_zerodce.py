@@ -64,6 +64,20 @@ def test_color_loss_grad_finite_on_gray_image():
     assert torch.isfinite(x.grad).all()
 
 
+def test_cached_dataset_returns_identical_tensors(tmp_path):
+    import numpy as np
+    from PIL import Image
+    from zerodce.data import UnpairedImageFolder
+
+    rng = np.random.default_rng(0)
+    for i in range(3):
+        Image.fromarray(rng.integers(0, 256, (40, 60, 3), dtype=np.uint8)).save(tmp_path / f"{i}.png")
+    plain, cached = UnpairedImageFolder(tmp_path, 32), UnpairedImageFolder(tmp_path, 32, cache=True)
+    for i in range(3):
+        assert plain[i].dtype == torch.float32 and plain[i].shape == (3, 32, 32)
+        assert torch.equal(plain[i], cached[i])
+
+
 def test_load_model_accepts_both_checkpoint_formats(tmp_path):
     net = DCENet(16, 5, 4)
     torch.save({"config": net.config(), "state_dict": net.state_dict()}, tmp_path / "ours.pt")

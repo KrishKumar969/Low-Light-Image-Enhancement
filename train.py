@@ -37,6 +37,7 @@ def parse_args():
     p.add_argument("--exp-level", type=float, default=0.6)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--num-workers", type=int, default=2)
+    p.add_argument("--no-cache", action="store_true", help="re-read images from disk every epoch instead of caching in RAM")
     p.add_argument("--save-every", type=int, default=10)
     p.add_argument("--resume", help="path to a last.pt checkpoint to continue from")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -57,7 +58,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / "args.json").write_text(json.dumps(vars(args), indent=2))
 
-    dataset = UnpairedImageFolder(args.data, args.image_size)
+    dataset = UnpairedImageFolder(args.data, args.image_size, cache=not args.no_cache)
     loader = DataLoader(
         dataset, batch_size=args.batch_size, shuffle=True, drop_last=True,
         num_workers=args.num_workers, pin_memory=args.device.startswith("cuda"),
