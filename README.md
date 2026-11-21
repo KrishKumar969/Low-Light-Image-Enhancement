@@ -13,7 +13,14 @@ CS/CE 351/363 Artificial Intelligence project. Phase 1 reproduces Zero-DCE (Guo 
 | Our network gives identical outputs to the official code with the official weights; losses match the official training script | Verified, `tests/test_official_parity.py` |
 | ExDark detection evaluation with a frozen COCO-pretrained Faster R-CNN (mAP, AP50, per-class detection counts) | Done, `detect_eval.py` |
 | Train on SICE Part 1 (3 seeds) and compare with the official model | To run on Colab, `notebooks/phase1_colab.ipynb` |
-| Reproduce the LIME-Eval detection drop on ExDark | To run on Colab (needs ExDark) |
+| Reproduce the LIME-Eval detection drop on ExDark | Done on Kaggle: official Zero-DCE 30.51 vs raw images 33.49 mAP |
+| Retrain with the authors' own training code | Done on Kaggle: 28.01 mAP, matching ours (28.18 ± 0.64), not the released weights |
+
+| Phase 2 step | State |
+|---|---|
+| (a) Detection-aware fine-tuning: four Zero-DCE losses + λ × frozen Faster R-CNN loss, λ sweep | Code done (`finetune_det.py`); to run on Kaggle, `notebooks/kaggle_phase2_detloss.ipynb` |
+| (b) Night-traffic case study with a second detector (YOLOv8) | Not started |
+| (c) Hyperparameter / architecture ablations | Flags exist on `train.py`; not run |
 
 ## Layout
 
@@ -23,9 +30,10 @@ zerodce/losses.py     spatial consistency, exposure, colour constancy, illuminat
 zerodce/data.py       image-folder dataset and image I/O
 zerodce/baselines.py  gamma correction, CLAHE
 zerodce/methods.py    one interface for all enhancement methods
-zerodce/exdark.py     ExDark annotation and split parsing
-zerodce/detection.py  frozen detector, mAP and detection counts
+zerodce/exdark.py     ExDark annotation and split parsing, ExDark images + boxes for fine-tuning
+zerodce/detection.py  frozen detector, its training loss for Phase 2, mAP and detection counts
 train.py              training
+finetune_det.py       Phase 2: detection-aware fine-tuning on ExDark
 enhance.py            enhance a folder of images
 evaluate.py           image-quality metrics for Zero-DCE checkpoints and the baselines
 detect_eval.py        detection accuracy on ExDark before vs after enhancement
@@ -46,6 +54,10 @@ There is no NVIDIA GPU on the local machine, so training runs on Colab or Kaggle
 Colab's Drive mount lost files written shortly before sessions ended (results, and the ~7,400 small files of the extracted ExDark), so evaluation moved to Kaggle. `notebooks/kaggle_phase1_eval.ipynb` reads everything from one private Kaggle Dataset containing the ExDark images and annotations zips, the LOL folder (or zip) and the trained `runs/` folder; it downloads `imageclasslist.txt` from the ExDark GitHub repo if the dataset doesn't include it. The notebook finds them wherever Kaggle puts them and unpacks any zips Kaggle left packed. Run it with **Save Version → Save & Run All**: it runs in the background and keeps `results.zip` and the printed tables in the version's Output.
 
 `notebooks/kaggle_phase1_official_retrain.ipynb` retrains Zero-DCE with the authors' own `lowlight_train.py` (only two library-compatibility fixes) on the same SICE images, then evaluates it like ours. It separates "our implementation differs" from "the released weights can't be reproduced from the released data". It also needs the `sice_part1/train_data` folder in the Kaggle dataset.
+
+### Kaggle (Phase 2: detection-aware fine-tuning)
+
+`notebooks/kaggle_phase2_detloss.ipynb` needs the Phase 2 code on GitHub (it clones the repo), and the same Kaggle dataset with ExDark and LOL. It times a few training steps first, then fine-tunes the official weights for each λ in `LAMBDAS` (two at a time, one per T4), and scores each on ExDark val (to choose λ), ExDark test and LOL. Runs that wouldn't finish within `MAX_HOURS` are skipped and listed, to run in another version. Everything ends up in `results.zip`, rebuilt after every stage.
 
 ## Data and official code
 
@@ -90,6 +102,15 @@ python detect_eval.py --images data/ExDark/images --annotations data/ExDark/anno
 ```
 
 It reports COCO mAP, AP50 and, per class, how many ground-truth objects were found at confidence >= 0.5. Use `--classes car bicycle motorbike bus` for the night-traffic study, `--detector frcnn` for the original Faster R-CNN, and `--limit 50` for a quick check. LIME-Eval reported 35.0 → 34.0 mAP with its own detector setup, so our absolute numbers will differ; what we are reproducing is the direction of the change (Zero-DCE lowering detection accuracy).
+
+Phase 2(a), detection-aware fine-tuning from the official weights (λ = 0 is the control: same images and schedule, no detection loss). It trains on ExDark's train split only; choose λ on val and report test:
+
+```bash
+python finetune_det.py --images data/ExDark/images --annotations data/ExDark/annotations --split-file data/ExDark/imageclasslist.txt --init third_party/Zero-DCE/Zero-DCE_code/snapshots/Epoch99.pth --lambda-det 1 --amp --out runs/phase2/lam1
+python detect_eval.py --images data/ExDark/images --annotations data/ExDark/annotations --split-file data/ExDark/imageclasslist.txt --split val --method zerodce --weights runs/phase2/lam1/epoch_005.pt --out results/phase2/val/lam1.json
+```
+
+The detection loss is the sum of torchvision's four Faster R-CNN training losses for the ExDark boxes (mapped to COCO classes). The detector stays frozen: no parameter is updated and its batch-norm layers stay in inference mode, so only the enhancer learns. Images are downscaled to at most 512 px on the longer side for training (the detector resizes them to its usual 800 px internally, as at evaluation), with random horizontal flips. `--max-steps 25` writes `timing.json` to estimate run time.
 
 Phase 2(c) ablations are flags on `train.py`: `--n-iter {4,8,16}`, `--channels {16,32,64}`, `--depth {5,7,9}`, `--lr`, `--optimizer {adam,adamw}`, `--image-size {128,256}`, and the loss weights `--w-spa --w-exp --w-col --w-tv`.
 

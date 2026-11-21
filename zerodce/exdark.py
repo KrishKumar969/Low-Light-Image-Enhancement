@@ -3,9 +3,12 @@ then `Class left top width height ...` per object. Split list: imageclasslist.tx
 from dataclasses import dataclass
 from pathlib import Path
 
-import torch
+import random
 
-from .data import is_hidden, list_images
+import torch
+from torch.utils.data import Dataset
+
+from .data import is_hidden, list_images, load_image_max_side
 
 # ExDark class -> COCO category name used by torchvision detectors.
 EXDARK_TO_COCO = {
@@ -84,3 +87,38 @@ def build_samples(image_root, ann_root, split_file=None, split: str = "all") -> 
         boxes, labels = parse_annotation(ann)
         samples.append(Sample(img, boxes, labels))
     return samples, missing
+
+
+class ExDarkDetectionSet(Dataset):
+    """ExDark images with their boxes, for detection-aware fine-tuning.
+
+    Each item is (image CHW float in [0, 1], boxes xyxy in the resized image's pixels, labels as CLASSES indices).
+    Images are downscaled so the longer side is at most max_size (the detector upsamples them again internally,
+    exactly as at evaluation). flip=True mirrors an image and its boxes horizontally with probability 0.5.
+    Boxes are clipped to the image; any left thinner than 1 pixel are dropped (torchvision rejects them).
+    """
+
+    def __init__(self, samples: list[Sample], max_size: int = 512, flip: bool = True):
+        self.samples, self.max_size, self.flip = samples, max_size, flip
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, idx):
+        s = self.samples[idx]
+        img, scale = load_image_max_side(s.image, self.max_size)
+        h, w = img.shape[1:]
+        boxes = s.boxes * scale
+        boxes[:, 0::2] = boxes[:, 0::2].clamp(0, w)
+        boxes[:, 1::2] = boxes[:, 1::2].clamp(0, h)
+        keep = (boxes[:, 2] - boxes[:, 0] >= 1) & (boxes[:, 3] - boxes[:, 1] >= 1)
+        boxes, labels = boxes[keep], s.labels[keep]
+        if self.flip and random.random() < 0.5:
+            img = img.flip(-1)
+            boxes = torch.stack([w - boxes[:, 2], boxes[:, 1], w - boxes[:, 0], boxes[:, 3]], dim=1)
+        return img, boxes, labels
+
+
+def collate_lists(batch):
+    """Keeps images of different sizes as lists: (images, boxes, labels)."""
+    return tuple(list(x) for x in zip(*batch))

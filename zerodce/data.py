@@ -33,6 +33,20 @@ def load_image(path, size: int | None = None) -> torch.Tensor:
     return load_image_uint8(path, size).float() / 255.0
 
 
+def load_image_max_side(path, max_size: int | None) -> tuple[torch.Tensor, float]:
+    """Loads an image as float CHW in [0, 1], downscaled so its longer side is at most max_size.
+
+    Returns the image and the scale applied (1.0 when no resize was needed), for rescaling boxes.
+    """
+    img = Image.open(path).convert("RGB")
+    w, h = img.size
+    scale = 1.0
+    if max_size and max(w, h) > max_size:
+        scale = max_size / max(w, h)
+        img = img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS)
+    return torch.from_numpy(np.array(img, dtype=np.uint8)).permute(2, 0, 1).float() / 255.0, scale
+
+
 def save_image(tensor: torch.Tensor, path) -> None:
     arr = (tensor.clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255.0).round().astype(np.uint8)
     Path(path).parent.mkdir(parents=True, exist_ok=True)

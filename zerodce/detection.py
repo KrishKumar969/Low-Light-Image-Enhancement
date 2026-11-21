@@ -1,4 +1,5 @@
 import torch
+import torch.nn as nn
 from torchmetrics.detection import MeanAveragePrecision
 from torchvision.models import detection as tvd
 from torchvision.ops import box_iou
@@ -34,6 +35,47 @@ class FrozenDetector:
         keep = torch.tensor([int(l) in self.label_map for l in out["labels"]], dtype=torch.bool)
         labels = torch.tensor([self.label_map[int(l)] for l in out["labels"][keep]], dtype=torch.int64)
         return {"boxes": out["boxes"][keep], "scores": out["scores"][keep], "labels": labels}
+
+
+class DetectionLoss:
+    """Training losses of a frozen COCO-pretrained detector on enhanced images (the Phase 2 fifth loss).
+
+    Sums torchvision's four Faster R-CNN training losses (RPN objectness and box regression, ROI classification
+    and box regression) for the ExDark boxes, mapped to COCO labels. The detector itself never changes: its
+    parameters have requires_grad off, and its batch-norm layers stay in inference mode (the v2 model has
+    BatchNorm in its FPN, RPN and box heads, which train mode would otherwise update with batch statistics).
+    Gradients flow only to the input images, i.e. back into the enhancer.
+    pretrained=False builds the same network with random weights, without downloading anything (for tests).
+    """
+
+    def __init__(self, name: str = "frcnn_v2", device: str = "cpu", pretrained: bool = True):
+        builder, weights = DETECTORS[name]
+        if pretrained:
+            self.model = builder(weights=weights)
+        else:
+            self.model = builder(weights=None, weights_backbone=None, num_classes=len(weights.meta["categories"]))
+        self.model.eval().to(device)
+        for p in self.model.parameters():
+            p.requires_grad_(False)
+        exdark_to_coco = {v: k for k, v in coco_to_exdark_map(weights.meta["categories"]).items()}
+        self.coco_labels = torch.tensor([exdark_to_coco[i] for i in range(len(CLASSES))])
+        self.device = device
+
+    def __call__(self, images: list[torch.Tensor], boxes: list[torch.Tensor],
+                 labels: list[torch.Tensor]) -> tuple[torch.Tensor, dict[str, float]]:
+        """images: CHW tensors in [0, 1] on the device; boxes: (N, 4) xyxy in each image's pixels;
+        labels: (N,) ExDark class indices. Returns (summed loss, each term as a float)."""
+        targets = [{"boxes": b.to(self.device), "labels": self.coco_labels[l.cpu()].to(self.device)}
+                   for b, l in zip(boxes, labels)]
+        self.model.train()  # torchvision detectors only return losses in train mode
+        for m in self.model.modules():
+            if isinstance(m, nn.modules.batchnorm._BatchNorm):
+                m.eval()
+        try:
+            losses = self.model(images, targets)
+        finally:
+            self.model.eval()
+        return sum(losses.values()), {k: float(v.detach()) for k, v in losses.items()}
 
 
 def match_counts(pred: dict, gt_boxes: torch.Tensor, gt_labels: torch.Tensor,
