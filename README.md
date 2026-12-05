@@ -19,13 +19,13 @@ CS/CE 351/363 Artificial Intelligence project. Phase 1 reproduces Zero-DCE (Guo 
 | Phase 2 step | State |
 |---|---|
 | (a) Detection-aware fine-tuning: four Zero-DCE losses + λ × frozen Faster R-CNN loss, λ sweep | Done on Kaggle (`notebooks/kaggle_phase2_detloss.ipynb`, 3 versions): λ = 100 gives 34.41 ± 0.18 test mAP over 3 seeds, above raw images (33.49) and the official weights (30.51) |
-| (b) Night-traffic benchmark against vanilla YOLO: YOLOv8x and YOLO11x on raw vs enhanced ExDark test images, including how many of the 919 cars are found | Code done (`detect_eval.py --detector yolov8x`); to run on Kaggle, `notebooks/kaggle_phase2b_yolo.ipynb` |
-| (c) Hyperparameter / architecture ablations | Hyperparameters (exposure level, loss weights: 7 runs) and architecture (curve iterations, channels, depth: 6 runs), trained on Colab, `notebooks/colab_phase2c_ablations.ipynb`; evaluated on Kaggle, `notebooks/kaggle_phase2c_eval.ipynb` |
+| (b) Night-traffic benchmark against vanilla YOLO: YOLOv8x and YOLO11x on raw vs enhanced ExDark test images, including how many of the 919 cars are found | Done on Kaggle (`notebooks/kaggle_phase2b_yolo.ipynb`): standard Zero-DCE costs vanilla YOLOv8x 5.2 mAP and 98 of the 664 cars it finds; λ = 100, trained against Faster R-CNN only, brings both YOLOs back to the raw-image level |
+| (c) Hyperparameter / architecture ablations | Done. Hyperparameters (exposure level, loss weights: 7 runs) trained on Colab (`notebooks/colab_phase2c_ablations.ipynb`) and evaluated on Kaggle (`notebooks/kaggle_phase2c_eval.ipynb`); architecture (curve iterations, channels, depth: 6 runs) trained and evaluated on Kaggle (`notebooks/kaggle_phase2c_arch.ipynb`). Detection accuracy follows output brightness; no architecture closes the gap |
 
-## Results so far
+## Results
 
 ExDark test mAP (%) with the frozen COCO-pretrained Faster R-CNN; image quality on LOL eval15 (15 pairs). Full tables
-and notes are in `reports/`.
+and notes are in `reports/` (`findings.md` explains every result).
 
 | Model | ExDark test mAP | LOL PSNR | LOL SSIM |
 |---|---|---|---|
@@ -46,6 +46,31 @@ and notes are in `reports/`.
 - The detection loss closes the gap: at λ = 100 all three seeds beat raw images on both val and test. The price is
   image quality, so λ sets the trade-off between the two.
 
+**Phase 2(b): vanilla YOLO on night-time images** (ExDark test, 919 cars; cars found = detected at confidence ≥ 0.5)
+
+| Input | YOLOv8x mAP | YOLOv8x cars found | YOLO11x mAP | YOLO11x cars found |
+|---|---|---|---|---|
+| Raw images (vanilla YOLO) | 39.26 | 664 | 38.78 | 651 |
+| CLAHE | 39.32 | 668 | 39.23 | 657 |
+| Official Zero-DCE | 35.85 | 600 | 36.37 | 600 |
+| Our Zero-DCE | 34.02 | 566 | 34.48 | 570 |
+| Detection-aware, λ = 100, 3 seeds | 39.38 ± 0.19 | 670 ± 4 | 39.29 ± 0.09 | 658 ± 5 |
+
+- The detection gap is not specific to Faster R-CNN: standard Zero-DCE lowers mAP for both YOLOs and loses up to 98 cars.
+- The detection-aware enhancer was trained against Faster R-CNN only, yet removes the gap for YOLO too, ending at the
+  raw-image level. Its extra gain above raw images (+0.92 with Faster R-CNN) mostly does not transfer.
+- Vanilla YOLO on raw images beats every enhancer + Faster R-CNN combination; the newest YOLO11x is not better at night
+  than YOLOv8x.
+
+**Phase 2(c): hyperparameters and architecture** (one change each from the official settings, seed 0, 100 epochs)
+
+- The exposure level is the main hyperparameter: each +0.1 costs 3.1 mAP (r = −0.999); exposure 0.4 gives 33.94.
+- Colour constancy and illumination smoothness are essential (without them: 1.25 and 15.72 mAP); without the
+  exposure loss the network learns the identity; spatial consistency barely matters.
+- Width doesn't matter (16 channels, 3.4× fewer parameters, performs the same). Fewer curve iterations or layers help
+  detection (4 iterations: 31.94) only because they brighten less: across all runs that trained normally, output
+  brightness predicts mAP (r = −0.96). The objective, not the network, causes the gap.
+
 ## Layout
 
 ```
@@ -63,7 +88,7 @@ evaluate.py           image-quality metrics for Zero-DCE checkpoints and the bas
 detect_eval.py        detection accuracy on ExDark before vs after enhancement
 tests/                unit tests, plus parity checks against the official code (run after cloning it)
 notebooks/            the Colab and Kaggle notebooks every result was produced with (see below)
-reports/              results tables and findings so far
+reports/              results tables and findings
 ```
 
 ## Setup
@@ -91,7 +116,11 @@ Colab's Drive mount lost files written shortly before sessions ended (results, a
 
 ### Colab (Phase 2(c): ablation training)
 
-`notebooks/colab_phase2c_ablations.ipynb` trains Zero-DCE from scratch on SICE Part 1 with one change from the official setting per run. Hyperparameters: exposure level 0.4, 0.5 or 0.7 (default 0.6), or one of the four loss weights set to 0 (`runs/phase2c/`). Architecture: 4 or 16 curve iterations (default 8), 16 or 64 channels (default 32), 5 or 9 layers (default 7) (`runs/phase2c_arch/`). All use seed 0 and 100 epochs, about 50 minutes each on a T4. Checkpoints go to Drive, and re-running a training cell skips finished runs and resumes the others.
+`notebooks/colab_phase2c_ablations.ipynb` trains Zero-DCE from scratch on SICE Part 1 with one change from the official setting per run. Hyperparameters: exposure level 0.4, 0.5 or 0.7 (default 0.6), or one of the four loss weights set to 0 (`runs/phase2c/`). Architecture: 4 or 16 curve iterations (default 8), 16 or 64 channels (default 32), 5 or 9 layers (default 7) (`runs/phase2c_arch/`). All use seed 0 and 100 epochs, about 50 minutes each on a T4. Checkpoints go to Drive, and re-running a training cell skips finished runs and resumes the others. The hyperparameter runs were trained this way; the architecture runs were trained on Kaggle instead (below), when Colab's GPU time ran out.
+
+### Kaggle (Phase 2(c): architecture runs)
+
+`notebooks/kaggle_phase2c_arch.ipynb` trains the six architecture variants on Kaggle's two T4s (two at a time, slowest first, about 3 hours), then evaluates them with the baseline like `kaggle_phase2c_eval.ipynb` (about 1 more hour). It needs only the usual dataset, which includes the SICE Part 1 training images. `results.zip` also holds the trained models.
 
 ### Kaggle (Phase 2(c) evaluation)
 
