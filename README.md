@@ -12,15 +12,39 @@ CS/CE 351/363 Artificial Intelligence project. Phase 1 reproduces Zero-DCE (Guo 
 | PSNR / SSIM / NIQE evaluation + gamma and CLAHE baselines | Done, `evaluate.py` |
 | Our network gives identical outputs to the official code with the official weights; losses match the official training script | Verified, `tests/test_official_parity.py` |
 | ExDark detection evaluation with a frozen COCO-pretrained Faster R-CNN (mAP, AP50, per-class detection counts) | Done, `detect_eval.py` |
-| Train on SICE Part 1 (3 seeds) and compare with the official model | To run on Colab, `notebooks/phase1_colab.ipynb` |
+| Train on SICE Part 1 (3 seeds) and compare with the official model | Done: trained on Colab (`notebooks/phase1_colab.ipynb`), evaluated on Kaggle (`notebooks/kaggle_phase1_eval.ipynb`) |
 | Reproduce the LIME-Eval detection drop on ExDark | Done on Kaggle: official Zero-DCE 30.51 vs raw images 33.49 mAP |
 | Retrain with the authors' own training code | Done on Kaggle: 28.01 mAP, matching ours (28.18 ± 0.64), not the released weights |
 
 | Phase 2 step | State |
 |---|---|
-| (a) Detection-aware fine-tuning: four Zero-DCE losses + λ × frozen Faster R-CNN loss, λ sweep | Code done (`finetune_det.py`); to run on Kaggle, `notebooks/kaggle_phase2_detloss.ipynb` |
+| (a) Detection-aware fine-tuning: four Zero-DCE losses + λ × frozen Faster R-CNN loss, λ sweep | Done on Kaggle (`notebooks/kaggle_phase2_detloss.ipynb`, 3 versions): λ = 100 gives 34.41 ± 0.18 test mAP over 3 seeds, above raw images (33.49) and the official weights (30.51) |
 | (b) Night-traffic case study with a second detector (YOLOv8) | Not started |
-| (c) Hyperparameter / architecture ablations | Flags exist on `train.py`; not run |
+| (c) Hyperparameter / architecture ablations | Exposure level and loss-weight ablations (7 runs) trained on Colab, `notebooks/colab_phase2c_ablations.ipynb`; evaluation to run on Kaggle, `notebooks/kaggle_phase2c_eval.ipynb` |
+
+## Results so far
+
+ExDark test mAP (%) with the frozen COCO-pretrained Faster R-CNN; image quality on LOL eval15 (15 pairs). Full tables
+and notes are in `reports/`.
+
+| Model | ExDark test mAP | LOL PSNR | LOL SSIM |
+|---|---|---|---|
+| Raw images (no enhancement) | 33.49 | 7.77 | 0.191 |
+| CLAHE | 33.14 | 9.13 | 0.357 |
+| Gamma | 30.74 | 13.28 | 0.592 |
+| Official released weights | 30.51 | 14.86 | 0.563 |
+| Authors' code, retrained | 28.01 | 16.79 | 0.559 |
+| Ours, 3 seeds, epoch 100 | 28.18 ± 0.64 | 16.65 ± 0.53 | 0.560 |
+| Detection-aware fine-tuning, λ = 10 | 30.30 | 16.03 | 0.566 |
+| Detection-aware fine-tuning, λ = 30 | 32.91 | 12.76 | 0.527 |
+| Detection-aware fine-tuning, λ = 100, 3 seeds | **34.41 ± 0.18** | 9.46 ± 0.37 | 0.366 ± 0.026 |
+
+- Phase 1: our reimplementation matches the authors' own code retrained on the released data; neither reproduces
+  the released weights.
+- Every enhancer trained without a detection objective lowers detection accuracy. For standard training, each extra
+  dB of PSNR costs about 1.1 mAP (r = −0.99 over 7 models).
+- The detection loss closes the gap: at λ = 100 all three seeds beat raw images on both val and test. The price is
+  image quality, so λ sets the trade-off between the two.
 
 ## Layout
 
@@ -38,6 +62,8 @@ enhance.py            enhance a folder of images
 evaluate.py           image-quality metrics for Zero-DCE checkpoints and the baselines
 detect_eval.py        detection accuracy on ExDark before vs after enhancement
 tests/                unit tests, plus parity checks against the official code (run after cloning it)
+notebooks/            the Colab and Kaggle notebooks every result was produced with (see below)
+reports/              results tables and findings so far
 ```
 
 ## Setup
@@ -57,7 +83,15 @@ Colab's Drive mount lost files written shortly before sessions ended (results, a
 
 ### Kaggle (Phase 2: detection-aware fine-tuning)
 
-`notebooks/kaggle_phase2_detloss.ipynb` needs the Phase 2 code on GitHub (it clones the repo), and the same Kaggle dataset with ExDark and LOL. It times a few training steps first, then fine-tunes the official weights for each λ in `LAMBDAS` (two at a time, one per T4), and scores each on ExDark val (to choose λ), ExDark test and LOL. Runs that wouldn't finish within `MAX_HOURS` are skipped and listed, to run in another version. Everything ends up in `results.zip`, rebuilt after every stage.
+`notebooks/kaggle_phase2_detloss.ipynb` needs the Phase 2 code on GitHub (it clones the repo), and the same Kaggle dataset with ExDark and LOL. It times a few training steps first, then fine-tunes the official weights for each λ in `LAMBDAS` and each seed in `SEEDS` (two jobs at a time, one per T4), and scores each on ExDark val (to choose λ), ExDark test and LOL. Runs that wouldn't finish within `MAX_HOURS` are skipped and listed, to run in another version. Everything ends up in `results.zip`, rebuilt after every stage. The notebook's first cell lists the three versions run so far and their settings (λ sweep, then λ = 30 and 100, then two more seeds of λ = 100); the results cell reads every run in `results/phase2`, so unzipping several versions' `results.zip` into one folder gives the combined table.
+
+### Colab (Phase 2(c): ablation training)
+
+`notebooks/colab_phase2c_ablations.ipynb` trains seven variants from scratch on SICE Part 1. Each is the official setting with one change: exposure level 0.4, 0.5 or 0.7 (default 0.6), or one of the four loss weights set to 0. All use seed 0 and 100 epochs, about 50 minutes each on a T4. Checkpoints go to Drive under `runs/phase2c/`, and re-running the cell skips finished runs and resumes the others.
+
+### Kaggle (Phase 2(c) evaluation)
+
+`notebooks/kaggle_phase2c_eval.ipynb` scores the seven models on ExDark test and LOL against Phase 1's seed 0 at epoch 100 (same seed and epochs, default settings). It needs the usual dataset plus a second one with the `phase2c` folder from Drive. It also reports how bright each model's outputs are, and how far each one lands from the PSNR-vs-mAP line of the standard-trained models.
 
 ## Data and official code
 
@@ -110,9 +144,14 @@ python finetune_det.py --images data/ExDark/images --annotations data/ExDark/ann
 python detect_eval.py --images data/ExDark/images --annotations data/ExDark/annotations --split-file data/ExDark/imageclasslist.txt --split val --method zerodce --weights runs/phase2/lam1/epoch_005.pt --out results/phase2/val/lam1.json
 ```
 
-The detection loss is the sum of torchvision's four Faster R-CNN training losses for the ExDark boxes (mapped to COCO classes). The detector stays frozen: no parameter is updated and its batch-norm layers stay in inference mode, so only the enhancer learns. Images are downscaled to at most 512 px on the longer side for training (the detector resizes them to its usual 800 px internally, as at evaluation), with random horizontal flips. `--max-steps 25` writes `timing.json` to estimate run time.
+The detection loss is the sum of torchvision's four Faster R-CNN training losses for the ExDark boxes (mapped to COCO classes). The detector stays frozen: no parameter is updated and its batch-norm layers stay in inference mode, so only the enhancer learns. Images are downscaled to at most 512 px on the longer side for training (the detector resizes them to its usual 800 px internally, as at evaluation), with random horizontal flips. `--max-steps 25` writes `timing.json` to estimate run time. `--seed` repeats a run with different training randomness (the λ = 100 result is seeds 0, 1 and 2).
 
-Phase 2(c) ablations are flags on `train.py`: `--n-iter {4,8,16}`, `--channels {16,32,64}`, `--depth {5,7,9}`, `--lr`, `--optimizer {adam,adamw}`, `--image-size {128,256}`, and the loss weights `--w-spa --w-exp --w-col --w-tv`.
+Phase 2(c) ablations are flags on `train.py`: `--n-iter {4,8,16}`, `--channels {16,32,64}`, `--depth {5,7,9}`, `--lr`, `--optimizer {adam,adamw}`, `--image-size {128,256}`, `--exp-level`, and the loss weights `--w-spa --w-exp --w-col --w-tv`. The seven runs done so far change one setting each from the official ones, for example:
+
+```bash
+python train.py --data data/sice_part1 --out runs/phase2c/exp0.4 --seed 0 --epochs 100 --exp-level 0.4
+python train.py --data data/sice_part1 --out runs/phase2c/no_col --seed 0 --epochs 100 --w-col 0
+```
 
 ## Things we found while implementing (worth mentioning in the report)
 
