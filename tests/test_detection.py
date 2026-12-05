@@ -3,7 +3,11 @@ import pytest
 import torch
 from PIL import Image
 
-from zerodce.detection import DETECTORS, DetectionScorer, coco_to_exdark_map, match_counts
+import sys
+from types import ModuleType, SimpleNamespace
+
+from zerodce.detection import (DETECTORS, YOLO_DETECTORS, DetectionScorer, YOLODetector, coco_to_exdark_map,
+                               match_counts)
 from zerodce.exdark import CLASSES, build_samples, load_split, parse_annotation
 
 
@@ -90,3 +94,49 @@ def test_scorer_perfect_predictions():
     r = scorer.compute()
     assert r["map"] == pytest.approx(1.0) and r["detected"] == 2 and r["recall"] == 1.0
     assert set(r["per_class"]) == {"car", "people"} and r["per_class"]["car"]["ap50"] == pytest.approx(1.0)
+
+
+COCO80 = ["person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
+          "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+          "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee",
+          "skis", "snowboard", "sports ball", "kite", "baseball bat", "baseball glove", "skateboard", "surfboard",
+          "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple",
+          "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch",
+          "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard",
+          "cell phone", "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors",
+          "teddy bear", "hair drier", "toothbrush"]
+
+
+class FakeYOLO:
+    """Stands in for ultralytics.YOLO: COCO-80 names, fixed predictions, records what it was given."""
+    names = dict(enumerate(COCO80))
+
+    def __init__(self, weights):
+        self.weights = weights
+
+    def predict(self, image, **kwargs):
+        self.image, self.kwargs = image, kwargs
+        boxes = SimpleNamespace(xyxy=torch.tensor([[1., 2, 3, 4], [5, 6, 7, 8], [0, 0, 9, 9]]),
+                                conf=torch.tensor([0.9, 0.8, 0.7]), cls=torch.tensor([2., 7, 0]))  # car, truck, person
+        return [SimpleNamespace(boxes=boxes)]
+
+
+def test_yolo_detector_maps_coco80_to_exdark(monkeypatch):
+    fake = ModuleType("ultralytics")
+    fake.YOLO, fake.__version__ = FakeYOLO, "test"
+    monkeypatch.setitem(sys.modules, "ultralytics", fake)
+    det = YOLODetector("yolov8n", "cpu")
+    assert det.model.weights == "yolov8n.pt" and sorted(det.label_map.values()) == list(range(len(CLASSES)))
+    image = torch.zeros(3, 4, 5)
+    image[0] = 1.0  # pure red
+    out = det(image)
+    seen = det.model.image
+    assert seen.shape == (4, 5, 3) and seen.dtype == np.uint8 and (seen[..., 2] == 255).all() and (seen[..., 0] == 0).all()
+    assert det.model.kwargs["conf"] == 0.001 and det.model.kwargs["device"] == "cpu"
+    # The truck has no ExDark class and is dropped; car and person map to ExDark's car and people.
+    assert [CLASSES[i] for i in out["labels"]] == ["car", "people"]
+    assert out["boxes"].tolist() == [[1, 2, 3, 4], [0, 0, 9, 9]] and out["scores"].tolist() == pytest.approx([0.9, 0.7])
+
+
+def test_detector_names_are_distinct():
+    assert not set(DETECTORS) & set(YOLO_DETECTORS) and "yolov8x" in YOLO_DETECTORS and "yolo11x" in YOLO_DETECTORS

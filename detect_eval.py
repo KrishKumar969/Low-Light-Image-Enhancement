@@ -2,6 +2,9 @@
 
 python detect_eval.py --images data/ExDark/images --annotations data/ExDark/annotations \
     --split-file data/ExDark/imageclasslist.txt --split test --method identity --out results/exdark/identity.json
+
+--detector frcnn_v2 (default) or frcnn for torchvision's Faster R-CNN; yolov8n ... yolov8x or yolo11n ... yolo11x
+for Ultralytics YOLO (pip install ultralytics; the weights download on first use).
 """
 import argparse
 import json
@@ -12,7 +15,7 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 from zerodce.data import load_image
-from zerodce.detection import DETECTORS, DetectionScorer, FrozenDetector
+from zerodce.detection import DETECTORS, YOLO_DETECTORS, DetectionScorer, build_detector
 from zerodce.exdark import CLASSES, build_samples
 from zerodce.methods import METHODS, build_enhancer
 
@@ -35,7 +38,7 @@ def main():
     p.add_argument("--method", choices=METHODS, default="identity")
     p.add_argument("--weights")
     p.add_argument("--gamma", type=float, default=2.2)
-    p.add_argument("--detector", choices=list(DETECTORS), default="frcnn_v2")
+    p.add_argument("--detector", choices=list(DETECTORS) + YOLO_DETECTORS, default="frcnn_v2")
     p.add_argument("--classes", nargs="+", choices=CLASSES, help="only score these classes, e.g. car bicycle motorbike bus")
     p.add_argument("--max-size", type=int, default=1333, help="downscale so the longer side is at most this")
     p.add_argument("--score-threshold", type=float, default=0.5, help="confidence threshold for detection counts")
@@ -56,7 +59,7 @@ def main():
         enhance = build_enhancer(args.method, args.weights, args.gamma, args.device)
     except ValueError as e:
         raise SystemExit(str(e))
-    detector = FrozenDetector(args.detector, args.device)
+    detector = build_detector(args.detector, args.device)
     keep_classes = torch.tensor([CLASSES.index(c) for c in args.classes]) if args.classes else None
     scorer = DetectionScorer(score_threshold=args.score_threshold)
 
@@ -71,7 +74,8 @@ def main():
         scorer.update(pred, boxes, labels)
 
     results = {
-        "method": args.method, "weights": args.weights, "detector": args.detector, "split": split,
+        "method": args.method, "weights": args.weights, "detector": args.detector,
+        "detector_version": getattr(detector, "version", None), "split": split,
         "classes": args.classes or "all", "score_threshold": args.score_threshold, **scorer.compute(),
     }
     print(f"\n{args.method} | {args.detector} | {results['n_images']} images | "

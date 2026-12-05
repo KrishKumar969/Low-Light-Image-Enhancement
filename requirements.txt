@@ -11,3 +11,5 @@ torchmetrics
 pycocotools
 # NIQE metric (evaluate.py --niqe)
 pyiqa
+# YOLO detectors for Phase 2(b) (detect_eval.py --detector yolov8x / yolo11x)
+ultralytics
