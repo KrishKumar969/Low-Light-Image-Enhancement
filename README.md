@@ -187,7 +187,7 @@ python train.py --data data/sice_part1 --out runs/phase2c/no_col --seed 0 --epoc
 python train.py --data data/sice_part1 --out runs/phase2c_arch/ch64 --seed 0 --epochs 100 --channels 64
 ```
 
-## Things we found while implementing (worth mentioning in the report)
+## Things we found while implementing 
 
 - **Paper and official code use different loss weights.** The paper states W_col = 0.5 and W_A = 20; the official training script uses 5 (colour), 10 (exposure) and 200 (illumination smoothness). We default to the code values, since we validate against the code's released weights.
 - **The official colour-constancy loss differs from the paper's equation.** It takes the square root of the sum of squared pairwise differences rather than the plain sum. We follow the code, and add a tiny epsilon so the gradient stays finite on grayscale images (ExDark has some).
